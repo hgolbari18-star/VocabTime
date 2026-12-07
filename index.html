@@ -23,6 +23,8 @@ button.active{background:#2563eb;color:#fff}
 .row button{flex:1;font-size:13px}
 .wide{width:100%;margin-top:8px}
 .danger{background:#7f1d1d}
+.tick-btn{width:100%;margin-top:16px;padding:18px 10px;font-size:19px;font-weight:bold;background:#2563eb;color:#fff}
+.lower{margin-top:32px}
 .info{text-align:center;color:#9ca3af;font-size:14px;margin:6px 0}
 .title{font-size:20px;color:#fff;margin-top:12px}
 .card{background:#fffaf0;color:#192328;border-radius:16px;min-height:240px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:24px;padding:24px;margin:12px 0;white-space:pre-wrap;word-break:break-word}
@@ -135,7 +137,7 @@ function render() {
   const ab = document.getElementById('archiveBtn');
   ab.textContent = `آرشیو (${inBox(7).length})`;
   ab.className = 'archive-btn' + (selectedBox === 7 ? ' active' : '');
-  ab.onclick = () => { selectedBox = 7; selectedArchive = null; render(); };
+  ab.onclick = () => { selectedBox = 7; selectedArchive = null; currentIndex = 0; flipped = false; render(); };
 
   const main = document.getElementById('main');
   main.innerHTML = '';
@@ -143,8 +145,25 @@ function render() {
   else renderBox(main);
 }
 
+// Shows the card-review area (used by normal boxes and archive batches)
+function showCard(main, cards, label) {
+  if (currentIndex >= cards.length) currentIndex = 0;
+  const card = cards[currentIndex];
+  const text = flipped ? (card.back.trim() || '—') : card.front;
+  main.insertAdjacentHTML('beforeend', `
+    <div class="info">${label} | کارت ${currentIndex + 1} از ${cards.length}</div>
+    <div class="info">تیک این کارت: ${card.ticks} از ۱۲</div>
+    <div class="card ${flipped ? 'back' : ''}" id="cardView">${esc(text)}</div>
+    <div class="hint">${flipped ? 'برای کارت بعدی لمس کن' : 'برای دیدن پشت کارت لمس کن'}</div>`);
+  document.getElementById('cardView').onclick = () => {
+    if (!flipped) flipped = true;
+    else { currentIndex = (currentIndex + 1) % cards.length; flipped = false; }
+    render();
+  };
+  return card;
+}
+
 function renderBox(main) {
-  const cards = inBox(selectedBox);
   main.innerHTML = `
     <div class="row">
       <button id="addBtn">＋ افزودن کارت</button>
@@ -159,6 +178,7 @@ function renderBox(main) {
     f.click();
   };
 
+  const cards = inBox(selectedBox);
   if (cards.length === 0) {
     main.insertAdjacentHTML('beforeend',
       `<div class="info" style="margin-top:30px">این دسته خالی است.</div>
@@ -166,34 +186,24 @@ function renderBox(main) {
     return;
   }
 
-  if (currentIndex >= cards.length) currentIndex = 0;
-  const card = cards[currentIndex];
-  const text = flipped ? (card.back.trim() || '—') : card.front;
+  const card = showCard(main, cards, `دسته ${selectedBox}`);
 
   main.insertAdjacentHTML('beforeend', `
-    <div class="info">دسته ${selectedBox} | کارت ${currentIndex + 1} از ${cards.length}</div>
-    <div class="info">تیک این کارت: ${card.ticks} از ۱۲</div>
-    <div class="card ${flipped ? 'back' : ''}" id="cardView">${esc(text)}</div>
-    <div class="hint">${flipped ? 'برای کارت بعدی لمس کن' : 'برای دیدن پشت کارت لمس کن'}</div>
-    <div class="row">
-      <button id="editBtn">✏️ ویرایش کارت</button>
-      <button id="delBtn" class="danger">🗑 حذف کارت</button>
-    </div>
-    <button class="wide" id="tickBtn">✓ Tick · تمام کارت‌های این دسته</button>
-    <button class="wide danger" id="maintBtn">Maintenance · انتقال کل دسته به آرشیو</button>
-  `);
+    <button class="tick-btn" id="tickBtn">✓ Tick · تمام کارت‌های این دسته</button>
+    <div class="lower">
+      <div class="row">
+        <button id="editBtn">✏️ ویرایش کارت</button>
+        <button id="delBtn" class="danger">🗑 حذف کارت</button>
+      </div>
+      <button class="wide danger" id="maintBtn">Maintenance · انتقال کل دسته به آرشیو</button>
+    </div>`);
 
-  document.getElementById('cardView').onclick = () => {
-    if (!flipped) flipped = true;
-    else { currentIndex = (currentIndex + 1) % cards.length; flipped = false; }
-    render();
-  };
-  document.getElementById('editBtn').onclick = () => openEdit(card.id);
-  document.getElementById('delBtn').onclick = () => deleteCard(card.id);
   document.getElementById('tickBtn').onclick = () => {
     tickWholeBox(selectedBox);
     currentIndex = 0; flipped = false; render();
   };
+  document.getElementById('editBtn').onclick = () => openEdit(card.id);
+  document.getElementById('delBtn').onclick = () => deleteCard(card.id);
   document.getElementById('maintBtn').onclick = () => {
     if (confirm('تمام کارت‌های این دسته به آرشیو منتقل شوند؟')) {
       maintenance(selectedBox);
@@ -202,7 +212,7 @@ function renderBox(main) {
   };
 }
 
-// ---- Archive: list of batches, then the cards of one batch ----
+// ---- Archive: list of batches, then review the cards of one batch ----
 function renderArchive(main) {
   if (selectedArchive === null) renderArchiveList(main);
   else renderArchiveBatch(main, selectedArchive);
@@ -220,7 +230,7 @@ function renderArchiveList(main) {
     const b = document.createElement('button');
     b.className = 'wide';
     b.textContent = `دسته ${n} (${count} کارت)`;
-    b.onclick = () => { selectedArchive = n; render(); };
+    b.onclick = () => { selectedArchive = n; currentIndex = 0; flipped = false; render(); };
     main.appendChild(b);
   });
   const back = document.createElement('button');
@@ -231,34 +241,31 @@ function renderArchiveList(main) {
 }
 
 function renderArchiveBatch(main, n) {
-  main.insertAdjacentHTML('beforeend', `<div class="info title">دسته ${n}</div>`);
   const cards = inBox(7).filter(c => c.archiveBatch === n);
   if (cards.length === 0) {
-    main.insertAdjacentHTML('beforeend', '<div class="info">این دسته خالی است.</div>');
+    main.insertAdjacentHTML('beforeend', '<div class="info" style="margin-top:30px">این دسته خالی است.</div>');
+  } else {
+    const card = showCard(main, cards, `دسته آرشیو ${n}`);
+    main.insertAdjacentHTML('beforeend', `
+      <div class="lower">
+        <div class="row">
+          <button id="aEdit">✏️ ویرایش کارت</button>
+          <button id="aDel" class="danger">🗑 حذف کارت</button>
+        </div>
+        <button class="wide" id="aRestore">بازگرداندن این کارت به دسته ۱</button>
+      </div>`);
+    document.getElementById('aEdit').onclick = () => openEdit(card.id);
+    document.getElementById('aDel').onclick = () => deleteCard(card.id);
+    document.getElementById('aRestore').onclick = () => {
+      restoreCard(card.id);
+      currentIndex = 0; flipped = false; render();
+    };
   }
-  cards.forEach(c => main.appendChild(archiveItem(c)));
   const back = document.createElement('button');
   back.className = 'wide';
   back.textContent = 'بازگشت به لیست آرشیو';
-  back.onclick = () => { selectedArchive = null; render(); };
+  back.onclick = () => { selectedArchive = null; currentIndex = 0; flipped = false; render(); };
   main.appendChild(back);
-}
-
-function archiveItem(c) {
-  const d = document.createElement('div');
-  d.className = 'item';
-  d.innerHTML = `
-    <div class="txt">${esc(c.front)}\n${esc(c.back)}</div>
-    <small>تعداد تیک: ${c.ticks}</small>
-    <div class="row">
-      <button class="ed">✏️ ویرایش</button>
-      <button class="dl danger">🗑 حذف</button>
-    </div>
-    <button class="wide rs">بازگرداندن به دسته ۱</button>`;
-  d.querySelector('.rs').onclick = () => { restoreCard(c.id); render(); };
-  d.querySelector('.ed').onclick = () => openEdit(c.id);
-  d.querySelector('.dl').onclick = () => deleteCard(c.id);
-  return d;
 }
 
 // ---- Add card ----
