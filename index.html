@@ -24,6 +24,7 @@ button.active{background:#2563eb;color:#fff}
 .wide{width:100%;margin-top:8px}
 .danger{background:#7f1d1d}
 .info{text-align:center;color:#9ca3af;font-size:14px;margin:6px 0}
+.title{font-size:20px;color:#fff;margin-top:12px}
 .card{background:#fffaf0;color:#192328;border-radius:16px;min-height:240px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:24px;padding:24px;margin:12px 0;white-space:pre-wrap;word-break:break-word}
 .card.back{background:#d9f5df}
 .hint{text-align:center;color:#9ca3af;font-size:12px}
@@ -55,17 +56,34 @@ dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
   </div>
 </dialog>
 
+<dialog id="editDlg">
+  <h3 style="margin-top:0">ویرایش کارت</h3>
+  <textarea id="eFront" placeholder="متن روی کارت"></textarea>
+  <textarea id="eBack" placeholder="معنی یا مترادف (اختیاری)"></textarea>
+  <div class="btns">
+    <button id="cancelEdit">انصراف</button>
+    <button id="saveEdit" class="active">ذخیره تغییرات</button>
+  </div>
+</dialog>
+
 <script>
 const KEY = 'vocabulary_box_v1';
 let state = loadState();
 let selectedBox = 1, currentIndex = 0, flipped = false;
+let selectedArchive = null;   // null = list of archive batches, otherwise batch number
+let editingId = null;
 
 function loadState() {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && Array.isArray(s.cards)) return s;
-  } catch (e) {}
-  return { cards: [], nextId: 1 };
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  if (!s || !Array.isArray(s.cards)) return { cards: [], nextId: 1, nextBatch: 1 };
+  // Old archived cards without a batch number go to batch 1
+  s.cards.forEach(c => { if (c.box === 7 && !c.archiveBatch) c.archiveBatch = 1; });
+  const maxBatch = Math.max(0, ...s.cards.map(c => c.archiveBatch || 0));
+  s.nextBatch = Math.max(s.nextBatch || 1, maxBatch + 1);
+  const maxId = Math.max(0, ...s.cards.map(c => c.id || 0));
+  s.nextId = Math.max(s.nextId || 1, maxId + 1);
+  return s;
 }
 function saveState() { localStorage.setItem(KEY, JSON.stringify(state)); }
 function inBox(b) { return state.cards.filter(c => c.box === b); }
@@ -75,6 +93,12 @@ function esc(s) {
 }
 
 // ---- Logic (same rules as the Kotlin version) ----
+// Every move to the archive creates a NEW numbered batch.
+function moveToArchive(list) {
+  if (list.length === 0) return;
+  const batch = state.nextBatch++;
+  list.forEach(c => { c.box = 7; c.archiveBatch = batch; });
+}
 function shiftBoxes() {
   for (let i = 5; i >= 1; i--) {
     state.cards.forEach(c => { if (c.box === i) c.box = i + 1; });
@@ -82,18 +106,18 @@ function shiftBoxes() {
 }
 function tickWholeBox(box) {
   state.cards.forEach(c => { if (c.box === box) c.ticks++; });
-  state.cards.forEach(c => { if (c.box === box && c.ticks >= 12) c.box = 7; });
+  moveToArchive(state.cards.filter(c => c.box === box && c.ticks >= 12));
   if (box === 6 && inBox(6).length === 0) shiftBoxes();
   saveState();
 }
 function maintenance(box) {
-  state.cards.forEach(c => { if (c.box === box) c.box = 7; });
+  moveToArchive(inBox(box));
   if (box === 6 && inBox(6).length === 0) shiftBoxes();
   saveState();
 }
 function restoreCard(id) {
   const c = state.cards.find(x => x.id === id);
-  if (c) { c.box = 1; c.ticks = 0; }
+  if (c) { c.box = 1; c.ticks = 0; delete c.archiveBatch; }
   saveState();
 }
 
@@ -111,7 +135,7 @@ function render() {
   const ab = document.getElementById('archiveBtn');
   ab.textContent = `آرشیو (${inBox(7).length})`;
   ab.className = 'archive-btn' + (selectedBox === 7 ? ' active' : '');
-  ab.onclick = () => { selectedBox = 7; render(); };
+  ab.onclick = () => { selectedBox = 7; selectedArchive = null; render(); };
 
   const main = document.getElementById('main');
   main.innerHTML = '';
@@ -151,6 +175,10 @@ function renderBox(main) {
     <div class="info">تیک این کارت: ${card.ticks} از ۱۲</div>
     <div class="card ${flipped ? 'back' : ''}" id="cardView">${esc(text)}</div>
     <div class="hint">${flipped ? 'برای کارت بعدی لمس کن' : 'برای دیدن پشت کارت لمس کن'}</div>
+    <div class="row">
+      <button id="editBtn">✏️ ویرایش کارت</button>
+      <button id="delBtn" class="danger">🗑 حذف کارت</button>
+    </div>
     <button class="wide" id="tickBtn">✓ Tick · تمام کارت‌های این دسته</button>
     <button class="wide danger" id="maintBtn">Maintenance · انتقال کل دسته به آرشیو</button>
   `);
@@ -160,6 +188,8 @@ function renderBox(main) {
     else { currentIndex = (currentIndex + 1) % cards.length; flipped = false; }
     render();
   };
+  document.getElementById('editBtn').onclick = () => openEdit(card.id);
+  document.getElementById('delBtn').onclick = () => deleteCard(card.id);
   document.getElementById('tickBtn').onclick = () => {
     tickWholeBox(selectedBox);
     currentIndex = 0; flipped = false; render();
@@ -172,28 +202,63 @@ function renderBox(main) {
   };
 }
 
+// ---- Archive: list of batches, then the cards of one batch ----
 function renderArchive(main) {
-  main.insertAdjacentHTML('beforeend',
-    '<div class="info" style="font-size:20px;color:#fff;margin-top:12px">کارت‌های آرشیو شده</div>');
-  const cards = inBox(7);
-  if (cards.length === 0) {
+  if (selectedArchive === null) renderArchiveList(main);
+  else renderArchiveBatch(main, selectedArchive);
+}
+
+function renderArchiveList(main) {
+  main.insertAdjacentHTML('beforeend', '<div class="info title">آرشیو</div>');
+  const archived = inBox(7);
+  const batches = [...new Set(archived.map(c => c.archiveBatch))].sort((a, b) => a - b);
+  if (batches.length === 0) {
     main.insertAdjacentHTML('beforeend', '<div class="info">آرشیو خالی است.</div>');
   }
-  cards.forEach(c => {
-    const d = document.createElement('div');
-    d.className = 'item';
-    d.innerHTML = `
-      <div class="txt">${esc(c.front)}\n${esc(c.back)}</div>
-      <small>تعداد تیک: ${c.ticks}</small>
-      <button class="wide">بازگرداندن به دسته ۱</button>`;
-    d.querySelector('button').onclick = () => { restoreCard(c.id); render(); };
-    main.appendChild(d);
+  batches.forEach(n => {
+    const count = archived.filter(c => c.archiveBatch === n).length;
+    const b = document.createElement('button');
+    b.className = 'wide';
+    b.textContent = `دسته ${n} (${count} کارت)`;
+    b.onclick = () => { selectedArchive = n; render(); };
+    main.appendChild(b);
   });
   const back = document.createElement('button');
   back.className = 'wide';
   back.textContent = 'بازگشت به دسته‌ها';
-  back.onclick = () => { selectedBox = 1; render(); };
+  back.onclick = () => { selectedBox = 1; selectedArchive = null; render(); };
   main.appendChild(back);
+}
+
+function renderArchiveBatch(main, n) {
+  main.insertAdjacentHTML('beforeend', `<div class="info title">دسته ${n}</div>`);
+  const cards = inBox(7).filter(c => c.archiveBatch === n);
+  if (cards.length === 0) {
+    main.insertAdjacentHTML('beforeend', '<div class="info">این دسته خالی است.</div>');
+  }
+  cards.forEach(c => main.appendChild(archiveItem(c)));
+  const back = document.createElement('button');
+  back.className = 'wide';
+  back.textContent = 'بازگشت به لیست آرشیو';
+  back.onclick = () => { selectedArchive = null; render(); };
+  main.appendChild(back);
+}
+
+function archiveItem(c) {
+  const d = document.createElement('div');
+  d.className = 'item';
+  d.innerHTML = `
+    <div class="txt">${esc(c.front)}\n${esc(c.back)}</div>
+    <small>تعداد تیک: ${c.ticks}</small>
+    <div class="row">
+      <button class="ed">✏️ ویرایش</button>
+      <button class="dl danger">🗑 حذف</button>
+    </div>
+    <button class="wide rs">بازگرداندن به دسته ۱</button>`;
+  d.querySelector('.rs').onclick = () => { restoreCard(c.id); render(); };
+  d.querySelector('.ed').onclick = () => openEdit(c.id);
+  d.querySelector('.dl').onclick = () => deleteCard(c.id);
+  return d;
 }
 
 // ---- Add card ----
@@ -215,11 +280,45 @@ document.getElementById('saveAdd').onclick = () => {
   render();
 };
 
+// ---- Edit and delete (works in every box and the archive) ----
+function openEdit(id) {
+  const c = state.cards.find(x => x.id === id);
+  if (!c) return;
+  editingId = id;
+  document.getElementById('eFront').value = c.front;
+  document.getElementById('eBack').value = c.back;
+  document.getElementById('editDlg').showModal();
+}
+document.getElementById('cancelEdit').onclick = () => document.getElementById('editDlg').close();
+document.getElementById('saveEdit').onclick = () => {
+  const front = document.getElementById('eFront').value.trim();
+  if (!front) { alert('متن روی کارت نمی‌تواند خالی باشد.'); return; }
+  const c = state.cards.find(x => x.id === editingId);
+  if (c) {
+    c.front = front;
+    c.back = document.getElementById('eBack').value.trim();
+    saveState();
+  }
+  document.getElementById('editDlg').close();
+  render();
+};
+function deleteCard(id) {
+  if (!confirm('این کارت برای همیشه حذف شود؟')) return;
+  state.cards = state.cards.filter(c => c.id !== id);
+  saveState();
+  currentIndex = 0;
+  flipped = false;
+  render();
+}
+
 // ---- Backup / Restore ----
 function backup() {
   const data = JSON.stringify({
-    version: 1,
-    cards: state.cards.map(c => ({ id: c.id, front: c.front, back: c.back, ticks: c.ticks, box: c.box }))
+    version: 2,
+    cards: state.cards.map(c => ({
+      id: c.id, front: c.front, back: c.back, ticks: c.ticks, box: c.box,
+      archiveBatch: c.archiveBatch || null
+    }))
   }, null, 2);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
@@ -239,16 +338,21 @@ document.getElementById('restoreFile').onchange = async e => {
   if (!confirm('اطلاعات فعلی با نسخه پشتیبان جایگزین شود؟')) return;
 
   let nextId = 1;
-  state.cards = data.cards.map(c => ({
-    id: nextId++,
-    front: c.front,
-    back: c.back || '',
-    ticks: Number(c.ticks) || 0,
-    box: c.box
-  }));
+  state.cards = data.cards.map(c => {
+    const card = {
+      id: nextId++,
+      front: c.front,
+      back: c.back || '',
+      ticks: Number(c.ticks) || 0,
+      box: c.box
+    };
+    if (c.box === 7) card.archiveBatch = Number(c.archiveBatch) || 1;
+    return card;
+  });
   state.nextId = nextId;
+  state.nextBatch = Math.max(1, ...state.cards.map(c => c.archiveBatch || 0)) + 1;
   saveState();
-  currentIndex = 0; flipped = false;
+  currentIndex = 0; flipped = false; selectedArchive = null;
   render();
   alert('بازیابی انجام شد.');
 };
