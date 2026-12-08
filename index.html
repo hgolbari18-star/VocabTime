@@ -16,8 +16,11 @@ h1{text-align:center;margin:8px 0 2px;font-size:22px;letter-spacing:1px}
 .sub{text-align:center;color:#9ca3af;font-size:13px;margin-bottom:12px}
 button{font:inherit;border:0;border-radius:10px;padding:10px 6px;background:#1f2937;color:#e5e7eb;cursor:pointer}
 button.active{background:#2563eb;color:#fff}
-.tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
-.tabs button{font-size:13px;line-height:1.5;padding:8px 0}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tabs button{padding:14px 6px}
+.tab-num{font-size:30px;font-weight:bold;line-height:1.2}
+.tab-cnt{font-size:14px;color:#9ca3af;margin-top:2px}
+button.active .tab-cnt{color:#dbeafe}
 .archive-btn{width:100%;margin-top:8px}
 .row{display:flex;gap:6px;margin:10px 0}
 .row button{flex:1;font-size:13px}
@@ -30,12 +33,16 @@ button.active{background:#2563eb;color:#fff}
 .card{background:#fffaf0;color:#192328;border-radius:16px;min-height:240px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:24px;padding:24px;margin:12px 0;white-space:pre-wrap;word-break:break-word}
 .card.back{background:#d9f5df}
 .hint{text-align:center;color:#9ca3af;font-size:12px}
-.item{background:#1f2937;border-radius:12px;padding:12px;margin:8px 0}
-.item .txt{color:#fff;white-space:pre-wrap;font-size:16px}
-.item small{color:#9ca3af}
 dialog{background:#1f2937;color:#e5e7eb;border:0;border-radius:16px;width:90%;max-width:420px}
 dialog textarea{width:100%;margin:6px 0;background:#111827;color:#fff;border:1px solid #374151;border-radius:8px;padding:8px;font:inherit;min-height:70px}
 dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
+dialog .btns button{min-width:90px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.choices button{padding:14px 6px;line-height:1.6}
+.choices small{color:#9ca3af}
+.item{background:#1f2937;border-radius:12px;padding:12px;margin:8px 0}
+.item .txt{color:#fff;white-space:pre-wrap;font-size:16px}
+.item small{color:#9ca3af}
 </style>
 </head>
 <body>
@@ -68,12 +75,30 @@ dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
   </div>
 </dialog>
 
+<dialog id="tickDlg">
+  <h3 style="margin-top:0">تأیید تیک</h3>
+  <div id="tickMsg" style="margin-bottom:8px"></div>
+  <div class="btns">
+    <button id="cancelTick">Cancel</button>
+    <button id="okTick" class="active">OK</button>
+  </div>
+</dialog>
+
+<dialog id="restoreDlg">
+  <h3 style="margin-top:0">به کدام دسته برگردد؟</h3>
+  <div class="choices" id="restoreChoices"></div>
+  <div class="btns">
+    <button id="cancelRestore">انصراف</button>
+  </div>
+</dialog>
+
 <script>
 const KEY = 'vocabulary_box_v1';
 let state = loadState();
 let selectedBox = 1, currentIndex = 0, flipped = false;
 let selectedArchive = null;   // null = list of archive batches, otherwise batch number
 let editingId = null;
+let restoringId = null;
 
 function loadState() {
   let s = null;
@@ -94,6 +119,12 @@ function esc(s) {
     ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
 
+// Tick count shared by all cards of a box (0 if the box is empty)
+function boxLevel(box) {
+  const c = state.cards.find(x => x.box === box);
+  return c ? c.ticks : 0;
+}
+
 // ---- Logic (same rules as the Kotlin version) ----
 // Every move to the archive creates a NEW numbered batch.
 function moveToArchive(list) {
@@ -106,10 +137,17 @@ function shiftBoxes() {
     state.cards.forEach(c => { if (c.box === i) c.box = i + 1; });
   }
 }
+function countReachingTwelve(box) {
+  return state.cards.filter(c => c.box === box && c.ticks + 1 >= 12).length;
+}
 function tickWholeBox(box) {
   state.cards.forEach(c => { if (c.box === box) c.ticks++; });
   moveToArchive(state.cards.filter(c => c.box === box && c.ticks >= 12));
   if (box === 6 && inBox(6).length === 0) shiftBoxes();
+  saveState();
+}
+function untickWholeBox(box) {
+  state.cards.forEach(c => { if (c.box === box && c.ticks > 0) c.ticks--; });
   saveState();
 }
 function maintenance(box) {
@@ -117,9 +155,13 @@ function maintenance(box) {
   if (box === 6 && inBox(6).length === 0) shiftBoxes();
   saveState();
 }
-function restoreCard(id) {
+// Card joins the target box and takes that box's tick count
+function restoreCard(id, box) {
   const c = state.cards.find(x => x.id === id);
-  if (c) { c.box = 1; c.ticks = 0; delete c.archiveBatch; }
+  if (!c) return;
+  c.ticks = boxLevel(box);
+  c.box = box;
+  delete c.archiveBatch;
   saveState();
 }
 
@@ -129,7 +171,7 @@ function render() {
   tabs.innerHTML = '';
   for (let i = 1; i <= 6; i++) {
     const b = document.createElement('button');
-    b.innerHTML = `${i}<br>${inBox(i).length}`;
+    b.innerHTML = `<div class="tab-num">${i}</div><div class="tab-cnt">${inBox(i).length} کارت</div>`;
     if (selectedBox === i) b.classList.add('active');
     b.onclick = () => { selectedBox = i; currentIndex = 0; flipped = false; render(); };
     tabs.appendChild(b);
@@ -163,6 +205,11 @@ function showCard(main, cards, label) {
   return card;
 }
 
+function doTick() {
+  tickWholeBox(selectedBox);
+  currentIndex = 0; flipped = false; render();
+}
+
 function renderBox(main) {
   main.innerHTML = `
     <div class="row">
@@ -194,16 +241,24 @@ function renderBox(main) {
       <div class="row">
         <button id="editBtn">✏️ ویرایش کارت</button>
         <button id="delBtn" class="danger">🗑 حذف کارت</button>
+        <button id="untickBtn">↩ اصلاح Tick</button>
       </div>
       <button class="wide danger" id="maintBtn">Maintenance · انتقال کل دسته به آرشیو</button>
     </div>`);
 
   document.getElementById('tickBtn').onclick = () => {
-    tickWholeBox(selectedBox);
-    currentIndex = 0; flipped = false; render();
+    const n = countReachingTwelve(selectedBox);
+    if (n > 0) {
+      document.getElementById('tickMsg').textContent =
+        `${n} کارت به تیک ۱۲ می‌رسند و به آرشیو منتقل می‌شوند. ادامه می‌دهی؟`;
+      document.getElementById('tickDlg').showModal();
+    } else {
+      doTick();
+    }
   };
   document.getElementById('editBtn').onclick = () => openEdit(card.id);
   document.getElementById('delBtn').onclick = () => deleteCard(card.id);
+  document.getElementById('untickBtn').onclick = () => { untickWholeBox(selectedBox); render(); };
   document.getElementById('maintBtn').onclick = () => {
     if (confirm('تمام کارت‌های این دسته به آرشیو منتقل شوند؟')) {
       maintenance(selectedBox);
@@ -211,6 +266,13 @@ function renderBox(main) {
     }
   };
 }
+
+// OK / Cancel for the tick that sends cards to the archive at 12
+document.getElementById('cancelTick').onclick = () => document.getElementById('tickDlg').close();
+document.getElementById('okTick').onclick = () => {
+  document.getElementById('tickDlg').close();
+  doTick();
+};
 
 // ---- Archive: list of batches, then review the cards of one batch ----
 function renderArchive(main) {
@@ -252,14 +314,11 @@ function renderArchiveBatch(main, n) {
           <button id="aEdit">✏️ ویرایش کارت</button>
           <button id="aDel" class="danger">🗑 حذف کارت</button>
         </div>
-        <button class="wide" id="aRestore">بازگرداندن این کارت به دسته ۱</button>
+        <button class="wide" id="aRestore">بازگرداندن این کارت به یک دسته</button>
       </div>`);
     document.getElementById('aEdit').onclick = () => openEdit(card.id);
     document.getElementById('aDel').onclick = () => deleteCard(card.id);
-    document.getElementById('aRestore').onclick = () => {
-      restoreCard(card.id);
-      currentIndex = 0; flipped = false; render();
-    };
+    document.getElementById('aRestore').onclick = () => openRestore(card.id);
   }
   const back = document.createElement('button');
   back.className = 'wide';
@@ -267,6 +326,26 @@ function renderArchiveBatch(main, n) {
   back.onclick = () => { selectedArchive = null; currentIndex = 0; flipped = false; render(); };
   main.appendChild(back);
 }
+
+// ---- Restore from archive: choose the target box ----
+function openRestore(id) {
+  restoringId = id;
+  const choices = document.getElementById('restoreChoices');
+  choices.innerHTML = '';
+  for (let i = 1; i <= 6; i++) {
+    const b = document.createElement('button');
+    b.innerHTML = `دسته ${i}<br><small>${inBox(i).length} کارت | ${boxLevel(i)} تیک</small>`;
+    b.onclick = () => {
+      restoreCard(restoringId, i);
+      document.getElementById('restoreDlg').close();
+      currentIndex = 0; flipped = false;
+      render();
+    };
+    choices.appendChild(b);
+  }
+  document.getElementById('restoreDlg').showModal();
+}
+document.getElementById('cancelRestore').onclick = () => document.getElementById('restoreDlg').close();
 
 // ---- Add card ----
 function openAdd() {
@@ -279,7 +358,8 @@ document.getElementById('saveAdd').onclick = () => {
   const front = document.getElementById('fFront').value.trim();
   if (!front) { alert('متن روی کارت را وارد کن.'); return; }
   const back = document.getElementById('fBack').value.trim();
-  state.cards.push({ id: state.nextId++, front, back, ticks: 0, box: selectedBox });
+  // New card takes the box's tick count (0 if the box is empty)
+  state.cards.push({ id: state.nextId++, front, back, ticks: boxLevel(selectedBox), box: selectedBox });
   saveState();
   currentIndex = inBox(selectedBox).length - 1;
   flipped = false;
