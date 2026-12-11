@@ -44,7 +44,6 @@ button{font:inherit;border:0;border-radius:10px;padding:10px 6px;background:#1f2
 .plus{display:block;width:60px;height:60px;border-radius:50%;margin:12px auto 0;padding:0;font-size:34px;line-height:1;background:#2563eb;color:#fff}
 .item{background:#1f2937;border-radius:12px;padding:12px;margin:8px 0}
 dialog{background:#1f2937;color:#e5e7eb;border:0;border-radius:16px;width:90%;max-width:420px}
-dialog textarea{width:100%;margin:6px 0;background:#111827;color:#fff;border:1px solid #374151;border-radius:8px;padding:8px;font:inherit;min-height:70px}
 dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
 dialog .btns button{min-width:90px}
 .menu{display:flex;flex-direction:column;gap:8px}
@@ -59,16 +58,6 @@ dialog .btns button{min-width:90px}
 <div id="main"></div>
 
 <input type="file" id="restoreFile" accept="application/json,.json" hidden>
-
-<dialog id="editDlg">
-  <h3 style="margin-top:0">ویرایش کارت</h3>
-  <textarea id="eFront" placeholder="متن روی کارت"></textarea>
-  <textarea id="eBack" placeholder="معنی یا مترادف (اختیاری)"></textarea>
-  <div class="btns">
-    <button id="cancelEdit">انصراف</button>
-    <button id="saveEdit" class="active">ذخیره تغییرات</button>
-  </div>
-</dialog>
 
 <dialog id="menuDlg">
   <h3 style="margin-top:0">گزینه‌های کارت</h3>
@@ -137,9 +126,10 @@ let state = null;             // data of the current language (points into all[l
 let selectedBox = 1;
 let selectedArchive = null;   // archive view: null = list of batches, otherwise batch number
 let currentIndex = 0, flipped = false;
-let addStep = 0;              // 0 = off, 1 = writing the word, 2 = writing the meaning
-let draftFront = '';
-let editingId = null, restoringId = null, confirmAction = null, menuTargetId = null;
+// Inline card flow, used for both adding and editing.
+// mode: 'add' | 'edit', step: 0 = off, 1 = writing the word, 2 = writing the meaning
+let flow = { mode: null, step: 0, id: null, front: '' };
+let restoringId = null, confirmAction = null, menuTargetId = null;
 let clipboard = { mode: null, ids: [] };   // mode: 'copy' | 'cut'
 
 function saveState() { localStorage.setItem(KEY, JSON.stringify(all)); }
@@ -245,7 +235,7 @@ document.getElementById('mCut').onclick = () => { addToClipboard('cut', menuTarg
 document.getElementById('mCancel').onclick = closeMenu;
 
 // ---- Navigation ----
-function resetAdd() { addStep = 0; draftFront = ''; }
+function resetFlow() { flow = { mode: null, step: 0, id: null, front: '' }; }
 function goLangs() {
   view = 'langs';
   lang = null;
@@ -253,7 +243,7 @@ function goLangs() {
   clipboard = { mode: null, ids: [] };
   currentIndex = 0;
   flipped = false;
-  resetAdd();
+  resetFlow();
   render();
 }
 function enterLang(l) {
@@ -264,7 +254,7 @@ function enterLang(l) {
   currentIndex = 0;
   flipped = false;
   clipboard = { mode: null, ids: [] };
-  resetAdd();
+  resetFlow();
   render();
 }
 function goHome() {
@@ -272,7 +262,7 @@ function goHome() {
   selectedArchive = null;
   currentIndex = 0;
   flipped = false;
-  resetAdd();
+  resetFlow();
   render();
 }
 function topBar(main, title, onBack) {
@@ -325,11 +315,11 @@ function renderHome(main) {
   for (let i = 1; i <= 6; i++) {
     const b = document.createElement('button');
     b.innerHTML = `<div class="tab-num">${i}</div><div class="tab-cnt">${inBox(i).length} کارت</div>`;
-    b.onclick = () => { view = 'box'; selectedBox = i; currentIndex = 0; flipped = false; resetAdd(); render(); };
+    b.onclick = () => { view = 'box'; selectedBox = i; currentIndex = 0; flipped = false; resetFlow(); render(); };
     tabs.appendChild(b);
   }
   document.getElementById('archiveBtn').onclick = () => {
-    view = 'archive'; selectedArchive = null; currentIndex = 0; flipped = false; resetAdd(); render();
+    view = 'archive'; selectedArchive = null; currentIndex = 0; flipped = false; resetFlow(); render();
   };
 }
 
@@ -358,19 +348,29 @@ function doTick() {
   currentIndex = 0; flipped = false; render();
 }
 
-// Inline add flow: a white card to write the word, then its back side for the meaning
+// ---- Inline flow: a white card to write the word, then its back side for the meaning ----
 function startAdd() {
-  addStep = 1;
-  draftFront = '';
+  flow = { mode: 'add', step: 1, id: null, front: '' };
   render();
 }
+function startEdit(id) {
+  flow = { mode: 'edit', step: 1, id, front: '' };
+  render();
+}
+
 function renderDraft(main) {
-  const isMeaning = addStep === 2;
+  const isEdit = flow.mode === 'edit';
+  const isMeaning = flow.step === 2;
+  const current = isEdit ? state.cards.find(c => c.id === flow.id) : null;
+  const value = current ? (isMeaning ? current.back : current.front) : '';
   const placeholder = isMeaning ? 'معنی یا مترادف (اختیاری)' : 'متن روی کارت';
+  const side = isMeaning ? ' · پشت کارت' : '';
+  const info = isEdit ? `ویرایش کارت${side}` : `افزودن کارت به دسته ${selectedBox}${side}`;
+
   main.insertAdjacentHTML('beforeend', `
-    <div class="info">افزودن کارت به دسته ${selectedBox}${isMeaning ? ' · پشت کارت' : ''}</div>
+    <div class="info">${esc(info)}</div>
     <div class="card ${isMeaning ? 'back' : ''}">
-      <textarea id="draftText" class="draft" placeholder="${placeholder}"></textarea>
+      <textarea id="draftText" class="draft" placeholder="${placeholder}">${esc(value)}</textarea>
     </div>
     <div class="row">
       <button id="draftCancel">انصراف</button>
@@ -378,26 +378,41 @@ function renderDraft(main) {
     </div>`);
   document.getElementById('draftText').focus();
 
-  document.getElementById('draftCancel').onclick = () => { resetAdd(); render(); };
+  document.getElementById('draftCancel').onclick = () => { resetFlow(); render(); };
   document.getElementById('draftOk').onclick = () => {
     const text = document.getElementById('draftText').value.trim();
-    if (addStep === 1) {
+
+    if (flow.step === 1) {
       if (!text) { alert('متن روی کارت را وارد کن.'); return; }
-      draftFront = text;
-      addStep = 2;
+      flow.front = text;
+      flow.step = 2;
       render();
       return;
     }
-    // Step 2: save the card into the current box
+
+    if (flow.mode === 'edit') {
+      const c = state.cards.find(x => x.id === flow.id);
+      if (c) {
+        c.front = flow.front;
+        c.back = text;
+        saveState();
+      }
+      resetFlow();
+      flipped = false;
+      render();
+      return;
+    }
+
+    // Add: save the new card into the current box
     state.cards.push({
       id: state.nextId++,
-      front: draftFront,
+      front: flow.front,
       back: text,
       ticks: boxLevel(selectedBox),   // same as the box (0 if empty)
       box: selectedBox
     });
     saveState();
-    resetAdd();
+    resetFlow();
     currentIndex = inBox(selectedBox).length - 1;
     flipped = false;
     render();
@@ -407,7 +422,7 @@ function renderDraft(main) {
 function renderBox(main) {
   topBar(main, `دسته ${selectedBox}`, goHome);
 
-  if (addStep > 0) {
+  if (flow.step > 0) {
     renderDraft(main);
     return;
   }
@@ -437,7 +452,7 @@ function renderBox(main) {
         doTick();
       }
     };
-    document.getElementById('editBtn').onclick = () => openEdit(card.id);
+    document.getElementById('editBtn').onclick = () => startEdit(card.id);
     document.getElementById('delBtn').onclick = () => deleteCard(card.id);
     document.getElementById('untickBtn').onclick = () => { untickWholeBox(selectedBox); render(); };
     document.getElementById('maintBtn').onclick = () => {
@@ -483,8 +498,13 @@ function renderArchive(main) {
   }
 
   topBar(main, `دسته آرشیو ${selectedArchive}`, () => {
-    selectedArchive = null; currentIndex = 0; flipped = false; render();
+    selectedArchive = null; currentIndex = 0; flipped = false; resetFlow(); render();
   });
+
+  if (flow.step > 0) {
+    renderDraft(main);
+    return;
+  }
 
   const cards = inBox(7).filter(c => c.archiveBatch === selectedArchive);
   if (cards.length === 0) {
@@ -501,7 +521,7 @@ function renderArchive(main) {
       </div>
       <button class="wide" id="aRestore">بازگرداندن این کارت به یک دسته</button>
     </div>`);
-  document.getElementById('aEdit').onclick = () => openEdit(card.id);
+  document.getElementById('aEdit').onclick = () => startEdit(card.id);
   document.getElementById('aDel').onclick = () => deleteCard(card.id);
   document.getElementById('aRestore').onclick = () => openRestore(card.id);
 }
@@ -526,28 +546,7 @@ function openRestore(id) {
 }
 document.getElementById('cancelRestore').onclick = () => document.getElementById('restoreDlg').close();
 
-// ---- Edit and delete ----
-function openEdit(id) {
-  const c = state.cards.find(x => x.id === id);
-  if (!c) return;
-  editingId = id;
-  document.getElementById('eFront').value = c.front;
-  document.getElementById('eBack').value = c.back;
-  document.getElementById('editDlg').showModal();
-}
-document.getElementById('cancelEdit').onclick = () => document.getElementById('editDlg').close();
-document.getElementById('saveEdit').onclick = () => {
-  const front = document.getElementById('eFront').value.trim();
-  if (!front) { alert('متن روی کارت نمی‌تواند خالی باشد.'); return; }
-  const c = state.cards.find(x => x.id === editingId);
-  if (c) {
-    c.front = front;
-    c.back = document.getElementById('eBack').value.trim();
-    saveState();
-  }
-  document.getElementById('editDlg').close();
-  render();
-};
+// ---- Delete ----
 function deleteCard(id) {
   askConfirm('این کارت برای همیشه حذف شود؟', () => {
     state.cards = state.cards.filter(c => c.id !== id);
