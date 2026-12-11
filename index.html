@@ -15,6 +15,12 @@ body{margin:0;font-family:Tahoma,system-ui,sans-serif;background:#111827;color:#
 h1{text-align:center;margin:8px 0 2px;font-size:22px;letter-spacing:1px}
 .sub{text-align:center;color:#9ca3af;font-size:13px;margin-bottom:12px}
 button{font:inherit;border:0;border-radius:10px;padding:10px 6px;background:#1f2937;color:#e5e7eb;cursor:pointer}
+.lang-btns{display:flex;flex-direction:column;gap:14px;margin-top:30px}
+.lang{padding:34px 10px;font-size:26px;font-weight:bold}
+.lang small{display:block;font-size:14px;font-weight:normal;color:#9ca3af;margin-top:6px}
+.topbar{display:flex;align-items:center;gap:10px;margin:4px 0 10px}
+.topbar .back{background:#374151;padding:10px 14px;white-space:nowrap}
+.topbar .ttl{font-size:20px;font-weight:bold;color:#fff}
 .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .tabs button{padding:14px 6px}
 .tab-num{font-size:30px;font-weight:bold;line-height:1.2}
@@ -25,23 +31,23 @@ button{font:inherit;border:0;border-radius:10px;padding:10px 6px;background:#1f2
 .row button{flex:1;font-size:13px}
 .wide{width:100%;margin-top:8px}
 .danger{background:#7f1d1d}
-.topbar{display:flex;align-items:center;gap:10px;margin:4px 0 10px}
-.topbar .back{background:#374151;padding:10px 14px;white-space:nowrap}
-.topbar .ttl{font-size:20px;font-weight:bold;color:#fff}
+.paste{background:#047857;color:#fff;font-weight:bold;margin-top:14px;padding:16px 10px}
 .tick-btn{width:100%;margin-top:16px;padding:18px 10px;font-size:19px;font-weight:bold;background:#2563eb;color:#fff}
 .lower{margin-top:32px}
 .info{text-align:center;color:#9ca3af;font-size:14px;margin:6px 0}
-.card{background:#fffaf0;color:#192328;border-radius:16px;min-height:240px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:24px;padding:24px;margin:12px 0;white-space:pre-wrap;word-break:break-word}
+.cardbar{display:flex;justify-content:flex-start;margin-top:10px}
+.dots{background:none;color:#9ca3af;font-size:26px;padding:2px 14px;line-height:1}
+.card{background:#fffaf0;color:#192328;border-radius:16px;min-height:240px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:24px;padding:24px;margin:6px 0 12px;white-space:pre-wrap;word-break:break-word}
 .card.back{background:#d9f5df}
 .hint{text-align:center;color:#9ca3af;font-size:12px}
 .item{background:#1f2937;border-radius:12px;padding:12px;margin:8px 0}
-.item .txt{color:#fff;white-space:pre-wrap;font-size:16px}
-.item small{color:#9ca3af}
 dialog{background:#1f2937;color:#e5e7eb;border:0;border-radius:16px;width:90%;max-width:420px}
 dialog textarea,dialog select{width:100%;margin:6px 0;background:#111827;color:#fff;border:1px solid #374151;border-radius:8px;padding:8px;font:inherit}
 dialog textarea{min-height:70px}
 dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
 dialog .btns button{min-width:90px}
+.menu{display:flex;flex-direction:column;gap:8px}
+.menu button{padding:14px 10px;font-size:17px}
 .choices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .choices button{padding:14px 6px;line-height:1.6}
 .choices small{color:#9ca3af}
@@ -81,6 +87,17 @@ dialog .btns button{min-width:90px}
   </div>
 </dialog>
 
+<dialog id="menuDlg">
+  <h3 style="margin-top:0">گزینه‌های کارت</h3>
+  <div class="menu">
+    <button id="mCopy">Copy</button>
+    <button id="mCut">Cut</button>
+  </div>
+  <div class="btns">
+    <button id="mCancel">انصراف</button>
+  </div>
+</dialog>
+
 <dialog id="confirmDlg">
   <div id="confirmMsg" style="margin-bottom:8px"></div>
   <div class="btns">
@@ -98,19 +115,14 @@ dialog .btns button{min-width:90px}
 </dialog>
 
 <script>
-const KEY = 'vocabulary_box_v1';
-let state = loadState();
-let view = 'home';            // 'home' | 'box' | 'archive'
-let selectedBox = 1;          // used when view === 'box'
-let selectedArchive = null;   // archive view: null = list of batches, otherwise batch number
-let currentIndex = 0, flipped = false;
-let editingId = null, restoringId = null, confirmAction = null;
+const KEY = 'vocabulary_box_v2';
+const OLD_KEY = 'vocabulary_box_v1';   // old data, kept untouched as a safety copy
 
-function loadState() {
-  let s = null;
-  try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
-  if (!s || !Array.isArray(s.cards)) return { cards: [], nextId: 1, nextBatch: 1 };
-  // Old archived cards without a batch number go to batch 1
+function emptyLang() { return { cards: [], nextId: 1, nextBatch: 1 }; }
+
+function normalize(s) {
+  if (!s || !Array.isArray(s.cards)) return emptyLang();
+  // Archived cards without a batch number go to batch 1
   s.cards.forEach(c => { if (c.box === 7 && !c.archiveBatch) c.archiveBatch = 1; });
   const maxBatch = Math.max(0, ...s.cards.map(c => c.archiveBatch || 0));
   s.nextBatch = Math.max(s.nextBatch || 1, maxBatch + 1);
@@ -118,7 +130,33 @@ function loadState() {
   s.nextId = Math.max(s.nextId || 1, maxId + 1);
   return s;
 }
-function saveState() { localStorage.setItem(KEY, JSON.stringify(state)); }
+
+// Old single-set data goes to the English section; German starts empty.
+function loadAll() {
+  let a = null;
+  try { a = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  if (!a || !a.en || !a.de) {
+    let old = null;
+    try { old = JSON.parse(localStorage.getItem(OLD_KEY)); } catch (e) {}
+    a = { en: (old && Array.isArray(old.cards)) ? old : emptyLang(), de: emptyLang() };
+  }
+  a.en = normalize(a.en);
+  a.de = normalize(a.de);
+  localStorage.setItem(KEY, JSON.stringify(a));
+  return a;
+}
+
+let all = loadAll();
+let view = 'langs';           // 'langs' | 'home' | 'box' | 'archive'
+let lang = null;              // 'en' | 'de'
+let state = null;             // data of the current language (points into all[lang])
+let selectedBox = 1;
+let selectedArchive = null;   // archive view: null = list of batches, otherwise batch number
+let currentIndex = 0, flipped = false;
+let editingId = null, restoringId = null, confirmAction = null, menuTargetId = null;
+let clipboard = { mode: null, ids: [] };   // mode: 'copy' | 'cut'
+
+function saveState() { localStorage.setItem(KEY, JSON.stringify(all)); }
 function inBox(b) { return state.cards.filter(c => c.box === b); }
 function esc(s) {
   return String(s).replace(/[&<>"']/g, ch =>
@@ -171,7 +209,29 @@ function restoreCard(id, box) {
   saveState();
 }
 
-// ---- OK / Cancel confirmation (used by tick at 12, delete, maintenance, restore) ----
+// ---- Copy / Cut / Paste ----
+function addToClipboard(mode, id) {
+  if (clipboard.mode !== mode) clipboard = { mode, ids: [] };
+  if (!clipboard.ids.includes(id)) clipboard.ids.push(id);
+}
+// Copy makes new cards; Cut moves the cards. Both take the target box's tick count.
+function pasteInto(box) {
+  const level = boxLevel(box);
+  const items = clipboard.ids
+    .map(id => state.cards.find(c => c.id === id))
+    .filter(Boolean);
+  if (clipboard.mode === 'copy') {
+    items.forEach(c => state.cards.push({
+      id: state.nextId++, front: c.front, back: c.back, ticks: level, box
+    }));
+  } else {
+    items.forEach(c => { c.box = box; c.ticks = level; delete c.archiveBatch; });
+  }
+  clipboard = { mode: null, ids: [] };
+  saveState();
+}
+
+// ---- OK / Cancel confirmation (delete, maintenance, tick at 12, restore) ----
 function askConfirm(msg, action) {
   confirmAction = action;
   document.getElementById('confirmMsg').textContent = msg;
@@ -188,7 +248,36 @@ document.getElementById('confirmOk').onclick = () => {
   if (action) action();
 };
 
+// ---- Card menu (three dots) ----
+function openMenu(id) {
+  menuTargetId = id;
+  document.getElementById('menuDlg').showModal();
+}
+function closeMenu() { document.getElementById('menuDlg').close(); }
+document.getElementById('mCopy').onclick = () => { addToClipboard('copy', menuTargetId); closeMenu(); render(); };
+document.getElementById('mCut').onclick = () => { addToClipboard('cut', menuTargetId); closeMenu(); render(); };
+document.getElementById('mCancel').onclick = closeMenu;
+
 // ---- Navigation ----
+function goLangs() {
+  view = 'langs';
+  lang = null;
+  state = null;
+  clipboard = { mode: null, ids: [] };
+  currentIndex = 0;
+  flipped = false;
+  render();
+}
+function enterLang(l) {
+  lang = l;
+  state = all[l];
+  view = 'home';
+  selectedArchive = null;
+  currentIndex = 0;
+  flipped = false;
+  clipboard = { mode: null, ids: [] };
+  render();
+}
 function goHome() {
   view = 'home';
   selectedArchive = null;
@@ -208,22 +297,34 @@ function topBar(main, title, onBack) {
 function render() {
   const main = document.getElementById('main');
   main.innerHTML = '';
-  if (view === 'home') renderHome(main);
+  if (view === 'langs') renderLangs(main);
+  else if (view === 'home') renderHome(main);
   else if (view === 'box') renderBox(main);
   else renderArchive(main);
 }
 
-function renderHome(main) {
+function renderLangs(main) {
   main.innerHTML = `
     <h1>VOCABULARY BOX</h1>
-    <div class="sub">سیستم مرور لغات</div>
+    <div class="sub">یک بخش را انتخاب کن</div>
+    <div class="lang-btns">
+      <button class="lang" id="langEn">English<small>بخش انگلیسی</small></button>
+      <button class="lang" id="langDe">Deutsch<small>بخش المانی</small></button>
+    </div>`;
+  document.getElementById('langEn').onclick = () => enterLang('en');
+  document.getElementById('langDe').onclick = () => enterLang('de');
+}
+
+function renderHome(main) {
+  topBar(main, lang === 'en' ? 'بخش انگلیسی' : 'بخش المانی', goLangs);
+  main.insertAdjacentHTML('beforeend', `
     <div class="tabs" id="tabs"></div>
     <button class="archive-btn" id="archiveBtn">آرشیو (${inBox(7).length})</button>
     <div class="row toolbar">
       <button id="addBtn">＋ افزودن کارت</button>
       <button id="bkBtn">Backup</button>
       <button id="rsBtn">Restore</button>
-    </div>`;
+    </div>`);
 
   const tabs = document.getElementById('tabs');
   for (let i = 1; i <= 6; i++) {
@@ -252,6 +353,7 @@ function showCard(main, cards, label) {
   main.insertAdjacentHTML('beforeend', `
     <div class="info">${esc(label)} | کارت ${currentIndex + 1} از ${cards.length}</div>
     <div class="info">تیک این کارت: ${card.ticks} از ۱۲</div>
+    <div class="cardbar"><button class="dots" id="dotsBtn">⋮</button></div>
     <div class="card ${flipped ? 'back' : ''}" id="cardView">${esc(text)}</div>
     <div class="hint">${flipped ? 'برای کارت بعدی لمس کن' : 'برای دیدن پشت کارت لمس کن'}</div>`);
   document.getElementById('cardView').onclick = () => {
@@ -259,6 +361,7 @@ function showCard(main, cards, label) {
     else { currentIndex = (currentIndex + 1) % cards.length; flipped = false; }
     render();
   };
+  document.getElementById('dotsBtn').onclick = () => openMenu(card.id);
   return card;
 }
 
@@ -275,39 +378,48 @@ function renderBox(main) {
     main.insertAdjacentHTML('beforeend',
       `<div class="info" style="margin-top:30px">این دسته خالی است.</div>
        <div class="hint">برای افزودن کارت، از صفحه اصلی استفاده کن.</div>`);
-    return;
+  } else {
+    const card = showCard(main, cards, `دسته ${selectedBox}`);
+    main.insertAdjacentHTML('beforeend', `
+      <button class="tick-btn" id="tickBtn">✓ Tick · تمام کارت‌های این دسته</button>
+      <div class="lower">
+        <div class="row">
+          <button id="editBtn">✏️ ویرایش کارت</button>
+          <button id="delBtn" class="danger">🗑 حذف کارت</button>
+          <button id="untickBtn">↩ اصلاح Tick</button>
+        </div>
+        <button class="wide danger" id="maintBtn">Maintenance · انتقال کل دسته به آرشیو</button>
+      </div>`);
+
+    document.getElementById('tickBtn').onclick = () => {
+      const n = countReachingTwelve(selectedBox);
+      if (n > 0) {
+        askConfirm(`${n} کارت به تیک ۱۲ می‌رسند و به آرشیو منتقل می‌شوند. ادامه می‌دهی؟`, doTick);
+      } else {
+        doTick();
+      }
+    };
+    document.getElementById('editBtn').onclick = () => openEdit(card.id);
+    document.getElementById('delBtn').onclick = () => deleteCard(card.id);
+    document.getElementById('untickBtn').onclick = () => { untickWholeBox(selectedBox); render(); };
+    document.getElementById('maintBtn').onclick = () => {
+      askConfirm('تمام کارت‌های این دسته به آرشیو منتقل شوند؟', () => {
+        maintenance(selectedBox);
+        currentIndex = 0; flipped = false; render();
+      });
+    };
   }
 
-  const card = showCard(main, cards, `دسته ${selectedBox}`);
-
-  main.insertAdjacentHTML('beforeend', `
-    <button class="tick-btn" id="tickBtn">✓ Tick · تمام کارت‌های این دسته</button>
-    <div class="lower">
-      <div class="row">
-        <button id="editBtn">✏️ ویرایش کارت</button>
-        <button id="delBtn" class="danger">🗑 حذف کارت</button>
-        <button id="untickBtn">↩ اصلاح Tick</button>
-      </div>
-      <button class="wide danger" id="maintBtn">Maintenance · انتقال کل دسته به آرشیو</button>
-    </div>`);
-
-  document.getElementById('tickBtn').onclick = () => {
-    const n = countReachingTwelve(selectedBox);
-    if (n > 0) {
-      askConfirm(`${n} کارت به تیک ۱۲ می‌رسند و به آرشیو منتقل می‌شوند. ادامه می‌دهی؟`, doTick);
-    } else {
-      doTick();
-    }
-  };
-  document.getElementById('editBtn').onclick = () => openEdit(card.id);
-  document.getElementById('delBtn').onclick = () => deleteCard(card.id);
-  document.getElementById('untickBtn').onclick = () => { untickWholeBox(selectedBox); render(); };
-  document.getElementById('maintBtn').onclick = () => {
-    askConfirm('تمام کارت‌های این دسته به آرشیو منتقل شوند؟', () => {
-      maintenance(selectedBox);
+  // Paste appears under Maintenance (also in empty boxes) when something is copied or cut
+  if (clipboard.ids.length > 0) {
+    const kind = clipboard.mode === 'copy' ? 'کپی' : 'کات';
+    main.insertAdjacentHTML('beforeend',
+      `<button class="wide paste" id="pasteBtn">📋 Paste · ${clipboard.ids.length} کارت (${kind})</button>`);
+    document.getElementById('pasteBtn').onclick = () => {
+      pasteInto(selectedBox);
       currentIndex = 0; flipped = false; render();
-    });
-  };
+    };
+  }
 }
 
 // ---- Archive: list of batches, then review the cards of one batch ----
@@ -425,10 +537,11 @@ function deleteCard(id) {
   });
 }
 
-// ---- Backup / Restore ----
+// ---- Backup / Restore (current language only) ----
 function backup() {
   const data = JSON.stringify({
-    version: 2,
+    version: 3,
+    language: lang,
     cards: state.cards.map(c => ({
       id: c.id, front: c.front, back: c.back, ticks: c.ticks, box: c.box,
       archiveBatch: c.archiveBatch || null
@@ -436,7 +549,7 @@ function backup() {
   }, null, 2);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
-  a.download = 'vocabulary-backup.json';
+  a.download = `vocabulary-backup-${lang}.json`;
   a.click();
 }
 
@@ -469,7 +582,7 @@ document.getElementById('restoreFile').onchange = async e => {
   const valid = data && Array.isArray(data.cards) && data.cards.every(c =>
     typeof c.front === 'string' && Number.isInteger(c.box) && c.box >= 1 && c.box <= 7);
   if (!valid) { alert('فایل پشتیبان معتبر نیست.'); return; }
-  askConfirm('اطلاعات فعلی با نسخه پشتیبان جایگزین شود؟', () => applyRestore(data));
+  askConfirm('اطلاعات این بخش با نسخه پشتیبان جایگزین شود؟', () => applyRestore(data));
 };
 
 // ---- Offline support ----
