@@ -18,6 +18,7 @@ button{font:inherit;border:0;border-radius:10px;padding:10px 6px;background:#1f2
 .lang-btns{display:flex;flex-direction:column;gap:14px;margin-top:30px}
 .lang{padding:34px 10px;font-size:26px;font-weight:bold}
 .lang small{display:block;font-size:14px;font-weight:normal;color:#9ca3af;margin-top:6px}
+.lang-tools{margin-top:26px}
 .topbar{display:flex;align-items:center;gap:10px;margin:4px 0 10px}
 .topbar .back{background:#374151;padding:10px 14px;white-space:nowrap}
 .topbar .ttl{font-size:20px;font-weight:bold;color:#fff}
@@ -26,7 +27,6 @@ button{font:inherit;border:0;border-radius:10px;padding:10px 6px;background:#1f2
 .tab-num{font-size:30px;font-weight:bold;line-height:1.2}
 .tab-cnt{font-size:14px;color:#9ca3af;margin-top:2px}
 .archive-btn{width:100%;margin-top:8px}
-.toolbar{margin-top:14px}
 .row{display:flex;gap:6px;margin:10px 0}
 .row button{flex:1;font-size:13px}
 .wide{width:100%;margin-top:8px}
@@ -39,11 +39,12 @@ button{font:inherit;border:0;border-radius:10px;padding:10px 6px;background:#1f2
 .dots{background:none;color:#9ca3af;font-size:26px;padding:2px 14px;line-height:1}
 .card{background:#fffaf0;color:#192328;border-radius:16px;min-height:240px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:24px;padding:24px;margin:6px 0 12px;white-space:pre-wrap;word-break:break-word}
 .card.back{background:#d9f5df}
+.draft{width:100%;min-height:200px;border:0;outline:none;resize:none;background:transparent;color:#192328;font:inherit;font-size:22px;text-align:center}
 .hint{text-align:center;color:#9ca3af;font-size:12px}
+.plus{display:block;width:60px;height:60px;border-radius:50%;margin:12px auto 0;padding:0;font-size:34px;line-height:1;background:#2563eb;color:#fff}
 .item{background:#1f2937;border-radius:12px;padding:12px;margin:8px 0}
 dialog{background:#1f2937;color:#e5e7eb;border:0;border-radius:16px;width:90%;max-width:420px}
-dialog textarea,dialog select{width:100%;margin:6px 0;background:#111827;color:#fff;border:1px solid #374151;border-radius:8px;padding:8px;font:inherit}
-dialog textarea{min-height:70px}
+dialog textarea{width:100%;margin:6px 0;background:#111827;color:#fff;border:1px solid #374151;border-radius:8px;padding:8px;font:inherit;min-height:70px}
 dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
 dialog .btns button{min-width:90px}
 .menu{display:flex;flex-direction:column;gap:8px}
@@ -58,24 +59,6 @@ dialog .btns button{min-width:90px}
 <div id="main"></div>
 
 <input type="file" id="restoreFile" accept="application/json,.json" hidden>
-
-<dialog id="addDlg">
-  <h3 style="margin-top:0">افزودن کارت</h3>
-  <select id="fBox">
-    <option value="1">دسته ۱</option>
-    <option value="2">دسته ۲</option>
-    <option value="3">دسته ۳</option>
-    <option value="4">دسته ۴</option>
-    <option value="5">دسته ۵</option>
-    <option value="6">دسته ۶</option>
-  </select>
-  <textarea id="fFront" placeholder="متن روی کارت"></textarea>
-  <textarea id="fBack" placeholder="معنی یا مترادف (اختیاری)"></textarea>
-  <div class="btns">
-    <button id="cancelAdd">انصراف</button>
-    <button id="saveAdd" class="active">ذخیره</button>
-  </div>
-</dialog>
 
 <dialog id="editDlg">
   <h3 style="margin-top:0">ویرایش کارت</h3>
@@ -117,6 +100,7 @@ dialog .btns button{min-width:90px}
 <script>
 const KEY = 'vocabulary_box_v2';
 const OLD_KEY = 'vocabulary_box_v1';   // old data, kept untouched as a safety copy
+const PLUS_HTML = '<button class="plus" id="plusBtn" title="افزودن کارت">＋</button>';
 
 function emptyLang() { return { cards: [], nextId: 1, nextBatch: 1 }; }
 
@@ -153,6 +137,8 @@ let state = null;             // data of the current language (points into all[l
 let selectedBox = 1;
 let selectedArchive = null;   // archive view: null = list of batches, otherwise batch number
 let currentIndex = 0, flipped = false;
+let addStep = 0;              // 0 = off, 1 = writing the word, 2 = writing the meaning
+let draftFront = '';
 let editingId = null, restoringId = null, confirmAction = null, menuTargetId = null;
 let clipboard = { mode: null, ids: [] };   // mode: 'copy' | 'cut'
 
@@ -259,6 +245,7 @@ document.getElementById('mCut').onclick = () => { addToClipboard('cut', menuTarg
 document.getElementById('mCancel').onclick = closeMenu;
 
 // ---- Navigation ----
+function resetAdd() { addStep = 0; draftFront = ''; }
 function goLangs() {
   view = 'langs';
   lang = null;
@@ -266,6 +253,7 @@ function goLangs() {
   clipboard = { mode: null, ids: [] };
   currentIndex = 0;
   flipped = false;
+  resetAdd();
   render();
 }
 function enterLang(l) {
@@ -276,6 +264,7 @@ function enterLang(l) {
   currentIndex = 0;
   flipped = false;
   clipboard = { mode: null, ids: [] };
+  resetAdd();
   render();
 }
 function goHome() {
@@ -283,6 +272,7 @@ function goHome() {
   selectedArchive = null;
   currentIndex = 0;
   flipped = false;
+  resetAdd();
   render();
 }
 function topBar(main, title, onBack) {
@@ -310,38 +300,36 @@ function renderLangs(main) {
     <div class="lang-btns">
       <button class="lang" id="langEn">English<small>بخش انگلیسی</small></button>
       <button class="lang" id="langDe">Deutsch<small>بخش المانی</small></button>
+    </div>
+    <div class="row lang-tools">
+      <button id="bkAll">Backup (همه بخش‌ها)</button>
+      <button id="rsAll">Restore (همه بخش‌ها)</button>
     </div>`;
   document.getElementById('langEn').onclick = () => enterLang('en');
   document.getElementById('langDe').onclick = () => enterLang('de');
+  document.getElementById('bkAll').onclick = backup;
+  document.getElementById('rsAll').onclick = () => {
+    const f = document.getElementById('restoreFile');
+    f.value = '';
+    f.click();
+  };
 }
 
 function renderHome(main) {
   topBar(main, lang === 'en' ? 'بخش انگلیسی' : 'بخش المانی', goLangs);
   main.insertAdjacentHTML('beforeend', `
     <div class="tabs" id="tabs"></div>
-    <button class="archive-btn" id="archiveBtn">آرشیو (${inBox(7).length})</button>
-    <div class="row toolbar">
-      <button id="addBtn">＋ افزودن کارت</button>
-      <button id="bkBtn">Backup</button>
-      <button id="rsBtn">Restore</button>
-    </div>`);
+    <button class="archive-btn" id="archiveBtn">آرشیو (${inBox(7).length})</button>`);
 
   const tabs = document.getElementById('tabs');
   for (let i = 1; i <= 6; i++) {
     const b = document.createElement('button');
     b.innerHTML = `<div class="tab-num">${i}</div><div class="tab-cnt">${inBox(i).length} کارت</div>`;
-    b.onclick = () => { view = 'box'; selectedBox = i; currentIndex = 0; flipped = false; render(); };
+    b.onclick = () => { view = 'box'; selectedBox = i; currentIndex = 0; flipped = false; resetAdd(); render(); };
     tabs.appendChild(b);
   }
   document.getElementById('archiveBtn').onclick = () => {
-    view = 'archive'; selectedArchive = null; currentIndex = 0; flipped = false; render();
-  };
-  document.getElementById('addBtn').onclick = openAdd;
-  document.getElementById('bkBtn').onclick = backup;
-  document.getElementById('rsBtn').onclick = () => {
-    const f = document.getElementById('restoreFile');
-    f.value = '';
-    f.click();
+    view = 'archive'; selectedArchive = null; currentIndex = 0; flipped = false; resetAdd(); render();
   };
 }
 
@@ -370,17 +358,67 @@ function doTick() {
   currentIndex = 0; flipped = false; render();
 }
 
+// Inline add flow: a white card to write the word, then its back side for the meaning
+function startAdd() {
+  addStep = 1;
+  draftFront = '';
+  render();
+}
+function renderDraft(main) {
+  const isMeaning = addStep === 2;
+  const placeholder = isMeaning ? 'معنی یا مترادف (اختیاری)' : 'متن روی کارت';
+  main.insertAdjacentHTML('beforeend', `
+    <div class="info">افزودن کارت به دسته ${selectedBox}${isMeaning ? ' · پشت کارت' : ''}</div>
+    <div class="card ${isMeaning ? 'back' : ''}">
+      <textarea id="draftText" class="draft" placeholder="${placeholder}"></textarea>
+    </div>
+    <div class="row">
+      <button id="draftCancel">انصراف</button>
+      <button id="draftOk" class="active">OK</button>
+    </div>`);
+  document.getElementById('draftText').focus();
+
+  document.getElementById('draftCancel').onclick = () => { resetAdd(); render(); };
+  document.getElementById('draftOk').onclick = () => {
+    const text = document.getElementById('draftText').value.trim();
+    if (addStep === 1) {
+      if (!text) { alert('متن روی کارت را وارد کن.'); return; }
+      draftFront = text;
+      addStep = 2;
+      render();
+      return;
+    }
+    // Step 2: save the card into the current box
+    state.cards.push({
+      id: state.nextId++,
+      front: draftFront,
+      back: text,
+      ticks: boxLevel(selectedBox),   // same as the box (0 if empty)
+      box: selectedBox
+    });
+    saveState();
+    resetAdd();
+    currentIndex = inBox(selectedBox).length - 1;
+    flipped = false;
+    render();
+  };
+}
+
 function renderBox(main) {
   topBar(main, `دسته ${selectedBox}`, goHome);
 
+  if (addStep > 0) {
+    renderDraft(main);
+    return;
+  }
+
   const cards = inBox(selectedBox);
   if (cards.length === 0) {
-    main.insertAdjacentHTML('beforeend',
-      `<div class="info" style="margin-top:30px">این دسته خالی است.</div>
-       <div class="hint">برای افزودن کارت، از صفحه اصلی استفاده کن.</div>`);
+    main.insertAdjacentHTML('beforeend', '<div class="info" style="margin-top:30px">این دسته خالی است.</div>');
+    main.insertAdjacentHTML('beforeend', PLUS_HTML);
   } else {
     const card = showCard(main, cards, `دسته ${selectedBox}`);
-    main.insertAdjacentHTML('beforeend', `
+    main.insertAdjacentHTML('beforeend', PLUS_HTML + `
       <button class="tick-btn" id="tickBtn">✓ Tick · تمام کارت‌های این دسته</button>
       <div class="lower">
         <div class="row">
@@ -409,6 +447,8 @@ function renderBox(main) {
       });
     };
   }
+
+  document.getElementById('plusBtn').onclick = startAdd;
 
   // Paste appears under Maintenance (also in empty boxes) when something is copied or cut
   if (clipboard.ids.length > 0) {
@@ -486,26 +526,6 @@ function openRestore(id) {
 }
 document.getElementById('cancelRestore').onclick = () => document.getElementById('restoreDlg').close();
 
-// ---- Add card ----
-function openAdd() {
-  document.getElementById('fFront').value = '';
-  document.getElementById('fBack').value = '';
-  document.getElementById('fBox').value = String(view === 'box' ? selectedBox : 1);
-  document.getElementById('addDlg').showModal();
-}
-document.getElementById('cancelAdd').onclick = () => document.getElementById('addDlg').close();
-document.getElementById('saveAdd').onclick = () => {
-  const front = document.getElementById('fFront').value.trim();
-  if (!front) { alert('متن روی کارت را وارد کن.'); return; }
-  const back = document.getElementById('fBack').value.trim();
-  const box = Number(document.getElementById('fBox').value);
-  // New card takes the box's tick count (0 if the box is empty)
-  state.cards.push({ id: state.nextId++, front, back, ticks: boxLevel(box), box });
-  saveState();
-  document.getElementById('addDlg').close();
-  render();
-};
-
 // ---- Edit and delete ----
 function openEdit(id) {
   const c = state.cards.find(x => x.id === id);
@@ -537,25 +557,27 @@ function deleteCard(id) {
   });
 }
 
-// ---- Backup / Restore (current language only) ----
-function backup() {
-  const data = JSON.stringify({
-    version: 3,
-    language: lang,
-    cards: state.cards.map(c => ({
+// ---- Backup / Restore (ALL sections in one file) ----
+function packSet(s) {
+  return {
+    cards: s.cards.map(c => ({
       id: c.id, front: c.front, back: c.back, ticks: c.ticks, box: c.box,
       archiveBatch: c.archiveBatch || null
     }))
-  }, null, 2);
+  };
+}
+function backup() {
+  const data = JSON.stringify({ version: 3, en: packSet(all.en), de: packSet(all.de) }, null, 2);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
-  a.download = `vocabulary-backup-${lang}.json`;
+  a.download = 'vocabulary-backup-all.json';
   a.click();
 }
 
-function applyRestore(data) {
+// Builds a clean data set from a list of cards
+function buildSet(cards) {
   let nextId = 1;
-  state.cards = data.cards.map(c => {
+  const list = cards.map(c => {
     const card = {
       id: nextId++,
       front: c.front,
@@ -566,12 +588,24 @@ function applyRestore(data) {
     if (c.box === 7) card.archiveBatch = Number(c.archiveBatch) || 1;
     return card;
   });
-  state.nextId = nextId;
-  state.nextBatch = Math.max(1, ...state.cards.map(c => c.archiveBatch || 0)) + 1;
+  return normalize({ cards: list, nextId, nextBatch: 1 });
+}
+
+function applyRestore(data) {
+  if (data.en || data.de) {
+    if (data.en) all.en = buildSet(data.en.cards);
+    if (data.de) all.de = buildSet(data.de.cards);
+  } else {
+    // Older single-section backup: it belongs to the English section
+    all.en = buildSet(data.cards);
+  }
   saveState();
-  goHome();
+  goLangs();
   alert('بازیابی انجام شد.');
 }
+
+const isValidCards = arr => Array.isArray(arr) && arr.every(c =>
+  typeof c.front === 'string' && Number.isInteger(c.box) && c.box >= 1 && c.box <= 7);
 
 document.getElementById('restoreFile').onchange = async e => {
   const file = e.target.files[0];
@@ -579,10 +613,16 @@ document.getElementById('restoreFile').onchange = async e => {
   let data;
   try { data = JSON.parse(await file.text()); }
   catch (err) { alert('فایل پشتیبان معتبر نیست.'); return; }
-  const valid = data && Array.isArray(data.cards) && data.cards.every(c =>
-    typeof c.front === 'string' && Number.isInteger(c.box) && c.box >= 1 && c.box <= 7);
+
+  let valid;
+  if (data && (data.en || data.de)) {
+    valid = (!data.en || isValidCards(data.en.cards)) && (!data.de || isValidCards(data.de.cards));
+  } else {
+    valid = data && isValidCards(data.cards);
+  }
   if (!valid) { alert('فایل پشتیبان معتبر نیست.'); return; }
-  askConfirm('اطلاعات این بخش با نسخه پشتیبان جایگزین شود؟', () => applyRestore(data));
+
+  askConfirm('اطلاعات همه بخش‌ها با نسخه پشتیبان جایگزین شود؟', () => applyRestore(data));
 };
 
 // ---- Offline support ----
