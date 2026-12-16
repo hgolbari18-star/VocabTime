@@ -37,7 +37,7 @@ button{font:inherit;border:0;border-radius:10px;padding:10px 6px;background:#1f2
 .info{text-align:center;color:#9ca3af;font-size:14px;margin:6px 0}
 .cardbar{display:flex;justify-content:flex-start;margin-top:10px}
 .dots{background:none;color:#9ca3af;font-size:26px;padding:2px 14px;line-height:1}
-.card{background:#fffaf0;color:#192328;border-radius:16px;min-height:240px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:24px;padding:24px;margin:6px 0 12px;white-space:pre-wrap;word-break:break-word}
+.card{background:#fffaf0;color:#192328;border-radius:16px;min-height:240px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:24px;padding:24px;margin:6px 0 12px;white-space:pre-wrap;word-break:break-word;touch-action:pan-y;user-select:none}
 .card.back{background:#d9f5df}
 .draft{width:100%;min-height:200px;border:0;outline:none;resize:none;background:transparent;color:#192328;font:inherit;font-size:22px;text-align:center}
 .hint{text-align:center;color:#9ca3af;font-size:12px}
@@ -335,12 +335,49 @@ function showCard(main, cards, label) {
     <div class="card ${flipped ? 'back' : ''}" id="cardView">${esc(text)}</div>
     <div class="hint">${flipped ? 'برای کارت بعدی لمس کن' : 'برای دیدن پشت کارت لمس کن'}</div>`);
   document.getElementById('cardView').onclick = () => {
+    if (justSwiped) return;
     if (!flipped) flipped = true;
     else { currentIndex = (currentIndex + 1) % cards.length; flipped = false; }
     render();
   };
+  attachSwipe(document.getElementById('cardView'), cards);
   document.getElementById('dotsBtn').onclick = () => openMenu(card.id);
   return card;
+}
+
+// ---- Swipe on the card: start at the right or left edge and slide ----
+const EDGE_PX = 70;      // the swipe must start this close to the card's edge
+const MIN_SWIPE = 60;    // minimum horizontal distance in px
+let justSwiped = false;  // stops the tap-to-flip from firing right after a swipe
+
+function attachSwipe(el, cards) {
+  let sx = 0, sy = 0, side = null;
+  el.addEventListener('pointerdown', e => {
+    const r = el.getBoundingClientRect();
+    if (r.right - e.clientX <= EDGE_PX) side = 'right';
+    else if (e.clientX - r.left <= EDGE_PX) side = 'left';
+    else side = null;
+    sx = e.clientX; sy = e.clientY;
+  });
+  el.addEventListener('pointerup', e => {
+    if (!side) return;
+    const startSide = side;
+    side = null;
+    const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (Math.abs(dx) < MIN_SWIPE || Math.abs(dx) < Math.abs(dy)) return;
+    if (startSide === 'right' && dx < 0) {
+      currentIndex = (currentIndex + 1) % cards.length;        // right corner, slide left: next
+    } else if (startSide === 'left' && dx > 0) {
+      currentIndex = (currentIndex - 1 + cards.length) % cards.length;  // left corner, slide right: previous
+    } else {
+      return;
+    }
+    justSwiped = true;
+    setTimeout(() => { justSwiped = false; }, 350);
+    flipped = false;
+    render();
+  });
+  el.addEventListener('pointercancel', () => { side = null; });
 }
 
 function doTick() {
