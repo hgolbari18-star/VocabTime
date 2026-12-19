@@ -51,6 +51,8 @@ dialog .btns button{min-width:90px}
 .choices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .choices button{padding:14px 6px;line-height:1.6}
 .choices small{color:#9ca3af}
+.choices button.active{background:#2563eb;color:#fff}
+.choices button.active small{color:#dbeafe}
 </style>
 </head>
 <body>
@@ -67,6 +69,15 @@ dialog .btns button{min-width:90px}
   </div>
   <div class="btns">
     <button id="mCancel">انصراف</button>
+  </div>
+</dialog>
+
+<dialog id="moveDlg">
+  <h3 style="margin-top:0">کل کارت‌های این دسته به کدام دسته برود؟</h3>
+  <div class="choices" id="moveChoices"></div>
+  <div class="btns">
+    <button id="moveCancel">انصراف</button>
+    <button id="moveOk" class="active">OK</button>
   </div>
 </dialog>
 
@@ -333,11 +344,10 @@ function showCard(main, cards, label) {
     <div class="info">تیک این کارت: ${card.ticks} از ۱۲</div>
     <div class="cardbar"><button class="dots" id="dotsBtn">⋮</button></div>
     <div class="card ${flipped ? 'back' : ''}" id="cardView">${esc(text)}</div>
-    <div class="hint">${flipped ? 'برای کارت بعدی لمس کن' : 'برای دیدن پشت کارت لمس کن'}</div>`);
+    <div class="hint">${flipped ? 'برای برگشت به کلمه لمس کن' : 'برای دیدن معنی لمس کن'} · برای کارت بعدی از لبه بکش</div>`);
   document.getElementById('cardView').onclick = () => {
     if (justSwiped) return;
-    if (!flipped) flipped = true;
-    else { currentIndex = (currentIndex + 1) % cards.length; flipped = false; }
+    flipped = !flipped;   // tap: word <-> meaning only
     render();
   };
   attachSwipe(document.getElementById('cardView'), cards);
@@ -476,6 +486,7 @@ function renderBox(main) {
         <div class="row">
           <button id="editBtn">✏️ ویرایش کارت</button>
           <button id="delBtn" class="danger">🗑 حذف کارت</button>
+          <button id="moveBtn">⇄ انتقال</button>
           <button id="untickBtn">↩ اصلاح Tick</button>
         </div>
         <button class="wide danger" id="maintBtn">Maintenance · انتقال کل دسته به آرشیو</button>
@@ -492,6 +503,7 @@ function renderBox(main) {
     document.getElementById('editBtn').onclick = () => startEdit(card.id);
     document.getElementById('delBtn').onclick = () => deleteCard(card.id);
     document.getElementById('untickBtn').onclick = () => { untickWholeBox(selectedBox); render(); };
+    document.getElementById('moveBtn').onclick = openMove;
     document.getElementById('maintBtn').onclick = () => {
       askConfirm('تمام کارت‌های این دسته به آرشیو منتقل شوند؟', () => {
         maintenance(selectedBox);
@@ -582,6 +594,43 @@ function openRestore(id) {
   document.getElementById('restoreDlg').showModal();
 }
 document.getElementById('cancelRestore').onclick = () => document.getElementById('restoreDlg').close();
+
+// ---- Move the whole current box to another box ----
+let moveTarget = null;
+function openMove() {
+  moveTarget = null;
+  const choices = document.getElementById('moveChoices');
+  choices.innerHTML = '';
+  for (let i = 1; i <= 6; i++) {
+    const b = document.createElement('button');
+    b.innerHTML = `دسته ${i}<br><small>${inBox(i).length} کارت | ${boxLevel(i)} تیک</small>`;
+    b.onclick = () => {
+      moveTarget = i;
+      choices.querySelectorAll('button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+    };
+    choices.appendChild(b);
+  }
+  document.getElementById('moveDlg').showModal();
+}
+document.getElementById('moveCancel').onclick = () => document.getElementById('moveDlg').close();
+document.getElementById('moveOk').onclick = () => {
+  if (!moveTarget) { alert('یک دسته را انتخاب کن.'); return; }
+  const target = moveTarget;
+  document.getElementById('moveDlg').close();
+  moveBoxTo(target);
+};
+function moveBoxTo(target) {
+  if (target === selectedBox) return;
+  const level = boxLevel(target);   // computed before moving, so the moved cards match it
+  state.cards.forEach(c => {
+    if (c.box === selectedBox) { c.box = target; c.ticks = level; }
+  });
+  saveState();
+  currentIndex = 0;
+  flipped = false;
+  render();
+}
 
 // ---- Delete ----
 function deleteCard(id) {
